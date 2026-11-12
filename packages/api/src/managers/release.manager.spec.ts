@@ -2726,6 +2726,81 @@ describe('ReleaseManager', () => {
 					expect(fakes.mover.move).toHaveBeenCalledTimes(2);
 				});
 
+				/*
+				 * The season pack taken for its last episode. Filing all of it aimed the
+				 * episodes the owner already had at the library under the wanted episode's
+				 * row, landed on his own copy of the first one, and the conflict failed the
+				 * whole row — *il a voulu copier la saison et a foiré la copie*.
+				 */
+				describe('taken for one episode', () => {
+					it('files that episode alone', async () => {
+						const { manager, fakes } = build();
+						const row = grab({ state: GrabState.DOWNLOADING, placements: [placement()] });
+
+						fakes.grabs.findLive.mockResolvedValue([row]);
+						fakes.client.statuses.mockResolvedValue([status({ complete: true })]);
+						fakes.filesystem.filesUnder.mockResolvedValue(under(
+							{ name: 'Spartacus.S01E01.1080p-GRP.mkv', size: 1_200 },
+							{ name: 'Spartacus.S01E02.1080p-GRP.mkv', size: 1_000 },
+							{ name: 'Spartacus.S01E03.1080p-GRP.mkv', size: 1_100 },
+						));
+
+						await manager.poll();
+
+						expect(fakes.mover.move).toHaveBeenCalledTimes(1);
+						expect(fakes.mover.move).toHaveBeenCalledWith(expect.objectContaining({
+							source: '/share/torrents/Spartacus.S01.MULTi.1080p.WEB-GRP/Spartacus.S01E02.1080p-GRP.mkv',
+						}));
+						expect((row.placements ?? []).map((one) => [one.itemId, one.episodeNumber]))
+							.toEqual([['ep-2', 2]]);
+						expect(row.state).toBe(GrabState.PLACED);
+					});
+
+					it('refuses a pack without it rather than filing the largest file', async () => {
+						// The largest file of a season pack is another episode, which would
+						// land under this one's name.
+						const { manager, fakes } = build();
+						const row = grab({ state: GrabState.DOWNLOADING, placements: [placement()] });
+
+						fakes.grabs.findLive.mockResolvedValue([row]);
+						fakes.client.statuses.mockResolvedValue([status({ complete: true })]);
+						fakes.filesystem.filesUnder.mockResolvedValue(under(
+							{ name: 'Spartacus.S01E01.1080p-GRP.mkv', size: 1_200 },
+							{ name: 'Spartacus.S01E03.1080p-GRP.mkv', size: 1_100 },
+						));
+
+						await manager.poll();
+
+						expect(fakes.mover.move).not.toHaveBeenCalled();
+						expect(row.state).toBe(GrabState.FAILED);
+						expect(row.error).toContain('S1E2');
+					});
+
+					it('narrows a row already spread over the season, so a retry files the one', async () => {
+						const { manager, fakes } = build();
+						const folder = '/share/torrents/Spartacus.S01.MULTi.1080p.WEB-GRP';
+						const row = grab({
+							state: GrabState.DOWNLOADING,
+							placements: [1, 2, 3].map((episodeNumber) => placement({
+								episodeNumber,
+								fileName: `${folder}/Spartacus.S01E0${episodeNumber}.1080p-GRP.mkv`,
+								bytes: 1_000,
+							})),
+						});
+
+						fakes.grabs.findLive.mockResolvedValue([row]);
+						fakes.client.statuses.mockResolvedValue([status({ complete: true })]);
+
+						await manager.poll();
+
+						expect(fakes.mover.move).toHaveBeenCalledTimes(1);
+						expect(fakes.mover.move).toHaveBeenCalledWith(expect.objectContaining({
+							source: `${folder}/Spartacus.S01E02.1080p-GRP.mkv`,
+						}));
+						expect(row.state).toBe(GrabState.PLACED);
+					});
+				});
+
 				it('still takes the largest file when the names say nothing', async () => {
 					/*
 					 * The behaviour this had, and the right answer for "this release for this

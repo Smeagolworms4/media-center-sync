@@ -1440,6 +1440,28 @@ export class ReleaseManager implements OnApplicationBootstrap {
 			 * placements, worked out from the names on the disk. One file, or a pack
 			 * nothing can be read off, still falls through to the largest — see `_spreadOf`.
 			 */
+			/*
+			 * A pack taken for **one episode** files that episode and nothing else.
+			 *
+			 * The owner pressed download on the last episode of VisionQuest, the best
+			 * release was the season pack, and filing it spread all eight files: the seven
+			 * he already had were aimed at the library under the eighth episode's row, the
+			 * first of them landed on his own copy of episode one, and the conflict failed
+			 * the whole row — episode eight included — in his words *il a voulu copier la
+			 * saison et a foiré la copie*. A row already spread that way before this rule
+			 * existed is narrowed here too, so pressing retry on it files the one episode.
+			 *
+			 * Not a partial grab: its placements are the list somebody asked for, by name.
+			 */
+			const forOne = item.kind === MediaKind.EPISODE && !grab.partial;
+
+			if (forOne && (grab.placements ?? []).length > 1) {
+				grab.placements = (grab.placements ?? []).filter(
+					(one) => keyOf(one) === keyOf(item),
+				);
+				await this._grabs.save(grab);
+			}
+
 			const named = (grab.placements ?? []).filter((one) => one.fileName !== null);
 
 			if (named.length > 0) {
@@ -1450,7 +1472,9 @@ export class ReleaseManager implements OnApplicationBootstrap {
 
 			const spread = await this._spreadOf(grab, item);
 
-			if (spread.length > 1) {
+			// One placement is enough for an episode: the file that carries its coordinate,
+			// which the largest file of a season pack is not.
+			if (spread.length > 1 || (spread.length === 1 && forOne)) {
 				/*
 				 * Written onto the row, not just used. The queue draws one line per
 				 * placement with its own path, which is how somebody sees that ten episodes
@@ -2516,6 +2540,24 @@ export class ReleaseManager implements OnApplicationBootstrap {
 			if (held === undefined || file.size > held.file.size) {
 				best.set(key, { file, ref });
 			}
+		}
+
+		/*
+		 * An episode takes its own file out of a pack, and refuses the pack when it has
+		 * none rather than letting the caller fall back to the largest file — which in a
+		 * season pack is some other episode, filed under this one's name.
+		 */
+		if (item.kind === MediaKind.EPISODE && best.size > 0) {
+			const own = best.get(keyOf(item));
+
+			if (own === undefined) {
+				throw new Error(
+					`${grab.title} holds no file for S${item.seasonNumber ?? '?'}E${item.episodeNumber ?? '?'}`,
+				);
+			}
+
+			best.clear();
+			best.set(keyOf(item), own);
 		}
 
 		return [...best].map(([key, found]) => {
