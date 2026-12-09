@@ -9,7 +9,12 @@ import { Injectable } from '@nestjs/common';
 import { ErrorKey } from '@mcs/shared';
 import { ReleaseIndexerFor } from './indexer.decorator';
 import { parseReleaseName } from './release-name';
-import { CLIENT_TIMEOUT_MS, INDEXER_TIMEOUT_MS, releaseJson } from './release-http';
+import {
+	CLIENT_TIMEOUT_MS,
+	INDEXER_SEARCH_TIMEOUT_MS,
+	INDEXER_TIMEOUT_MS,
+	releaseJson,
+} from './release-http';
 import { searchTerms } from './search-terms';
 import type { IndexerQuery, ReleaseIndexer } from './indexer.interface';
 
@@ -305,7 +310,7 @@ export class ProwlarrIndexer implements ReleaseIndexer {
 				limit: 200,
 			},
 			headers: { 'X-Api-Key': settings.apiKey ?? '' },
-			timeoutMs: INDEXER_TIMEOUT_MS,
+			timeoutMs: INDEXER_SEARCH_TIMEOUT_MS,
 			unreachable: ErrorKey.INDEXER_UNREACHABLE,
 			unauthorized: ErrorKey.INDEXER_UNAUTHORIZED,
 			timeout: ErrorKey.INDEXER_TIMEOUT,

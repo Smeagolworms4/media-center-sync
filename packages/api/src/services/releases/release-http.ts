@@ -17,11 +17,29 @@ import { buildUrl, type HttpRequestOptions } from '../handlers/handler.http';
  */
 
 /**
- * Long enough for an aggregator to poll a dozen trackers, short enough that somebody
- * pressing search does not conclude the page has died. Prowlarr fans a search out and
- * waits for the slowest of them, which is routinely several seconds.
+ * How long a search may take before it is called a failure.
+ *
+ * Prowlarr fans a search out and answers when the slowest tracker has, and a tracker
+ * behind a challenge page or a rate limit takes a minute or more on an ordinary day.
+ * Thirty seconds was here first and turned those days into "the indexer took too long"
+ * for a search that was about to answer. Kept under the five minutes at which `fetch`
+ * gives up on its own, so the failure that is reported is still this one.
  */
+export const INDEXER_SEARCH_TIMEOUT_MS = 180_000;
+
+/** Listing the trackers is Prowlarr reading its own database: no tracker is asked. */
 export const INDEXER_TIMEOUT_MS = 30_000;
+
+/**
+ * How long an indexer's download link may take to hand over a magnet or a file.
+ *
+ * The link points back at Prowlarr, which fetches the `.torrent` from the tracker
+ * before it answers — the same tracker, as slow as it was for the search. Ten seconds
+ * was here first, and running out of them is silent: the link is passed on unresolved
+ * to a client that usually cannot reach it, so a slow tracker became a download that
+ * never appeared.
+ */
+export const INDEXER_DOWNLOAD_TIMEOUT_MS = 120_000;
 
 /** A client on the same machine answers in milliseconds or not at all. */
 export const CLIENT_TIMEOUT_MS = 10_000;
@@ -173,7 +191,7 @@ export const followToMagnet = async (url: string): Promise<string | null> => {
 			// Never followed automatically: the whole point is to read the `Location`
 			// ourselves rather than to end up holding whatever it pointed at.
 			redirect: 'manual',
-			signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS),
+			signal: AbortSignal.timeout(INDEXER_DOWNLOAD_TIMEOUT_MS),
 		});
 		const location = response.headers.get('location');
 
@@ -200,7 +218,7 @@ export const releaseBytes = async (url: string): Promise<Uint8Array | null> => {
 	try {
 		const response = await fetch(url, {
 			redirect: 'follow',
-			signal: AbortSignal.timeout(CLIENT_TIMEOUT_MS),
+			signal: AbortSignal.timeout(INDEXER_DOWNLOAD_TIMEOUT_MS),
 		});
 
 		if (!response.ok) {
